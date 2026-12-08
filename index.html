@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StudyLite – 離線學習工具</title>
+<style>
+body{margin:0;font-family:-apple-system,"PingFang HK","Noto Sans TC",sans-serif;background:#f6f7fb;color:#1f2937;line-height:1.6}
+header{background:#4f46e5;color:#fff;padding:14px 20px}header h1{margin:0;font-size:1.3rem}
+nav{display:flex;gap:6px;padding:10px 16px;background:#fff;flex-wrap:wrap;position:sticky;top:0}
+nav button{background:#e5e7eb;color:#1f2937}nav button.on{background:#4f46e5;color:#fff}
+main{max-width:900px;margin:auto;padding:16px}
+section{display:none}section.on{display:block}
+.box{background:#fff;border-radius:12px;padding:14px;margin:10px 0;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+textarea,input{width:100%;padding:8px;border:1px solid #d1d5db;border-radius:8px;font:inherit;margin:4px 0}
+textarea{min-height:120px}
+button{cursor:pointer;border:0;background:#4f46e5;color:#fff;padding:7px 14px;border-radius:8px;font:inherit}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.q{background:#fef3c7;border-left:4px solid #f59e0b;padding:6px 10px;border-radius:6px;margin:6px 0}
+.hit{border-left:4px solid #10b981;background:#ecfdf5;padding:8px 10px;border-radius:6px;margin:8px 0}
+.cite{background:#dbeafe;color:#1d4ed8;border-radius:6px;padding:0 6px;font-size:.8rem}
+mark{background:#fde68a}.mut{color:#6b7280;font-size:.85rem}
+.card{font-size:1.2rem;text-align:center;padding:30px 10px;background:#eef2ff;border-radius:12px;cursor:pointer;min-height:100px}
+</style></head><body>
+<header><h1>📚 StudyLite(離線版,資料只存在你的瀏覽器)</h1></header>
+<nav id="nav"></nav>
+<main>
+<section id="s-mat"><div class="box">
+<b>教材</b><p class="mut">貼上教材文字。用「--- Slide 12 ---」這樣的獨立一行分頁,出處就會顯示該標籤。</p>
+<input id="mt" placeholder="教材名稱,例如 Lecture 4">
+<textarea id="mx" placeholder="--- Slide 1 ---&#10;內容……&#10;--- Slide 2 ---&#10;內容……"></textarea>
+<div class="row"><button onclick="addMat()">儲存教材</button></div></div>
+<div id="matList"></div></section>
+
+<section id="s-sea"><div class="box"><b>搜尋教材</b>
+<input id="sq" placeholder="輸入關鍵字,例如 base rate" onkeydown="if(event.key=='Enter')doSearch()">
+<div class="row"><button onclick="doSearch()">搜尋</button></div></div>
+<div id="sres"></div></section>
+
+<section id="s-not"><div class="box"><b>課堂筆記</b>
+<p class="mut">含「?」或「?」的行會標為待解,按「查教材」即搜尋出處。</p>
+<textarea id="nx" oninput="saveNote()"></textarea></div>
+<div id="qs"></div></section>
+
+<section id="s-fc"><div class="box"><b>新增記憶卡</b>
+<input id="cf" placeholder="問題(正面)"><input id="cb" placeholder="答案(背面)"><input id="cs" placeholder="出處(可留空),例如 Slide 12">
+<div class="row"><button onclick="addCard()">加入</button></div></div>
+<div id="cl" class="mut"></div></section>
+
+<section id="s-rev"><div class="box"><div id="rv"></div></div></section>
+
+<section id="s-bak"><div class="box"><b>備份 / 還原</b>
+<div class="row"><button onclick="exp()">匯出 JSON</button><input type="file" id="fi" accept=".json" onchange="imp(this)"></div>
+<p class="mut">清除瀏覽器資料前請先匯出備份。</p></div></section>
+</main>
+<script>
+const K='studylite_v1';
+let D=JSON.parse(localStorage.getItem(K)||'{"mats":[],"cards":[],"note":""}');
+const save=()=>localStorage.setItem(K,JSON.stringify(D));
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tabs=[['mat','📥 教材'],['sea','🔎 搜尋'],['not','📝 筆記'],['fc','🃏 記憶卡'],['rev','🔁 複習'],['bak','💾 備份']];
+nav.innerHTML=tabs.map(t=>`<button id="b-${t[0]}" onclick="go('${t[0]}')">${t[1]}</button>`).join('');
+function go(t){tabs.forEach(x=>{document.getElementById('s-'+x[0]).classList.toggle('on',x[0]==t);document.getElementById('b-'+x[0]).classList.toggle('on',x[0]==t)});
+ if(t=='mat')showMats();if(t=='not')showQs();if(t=='fc')showCards();if(t=='rev')review();}
+
+function chunks(){const out=[];D.mats.forEach(m=>{let lab='全文',buf=[];
+ const flush=()=>{const t=buf.join('\n').trim();if(t)out.push({src:m.title+' · '+lab,text:t});buf=[]};
+ m.text.split('\n').forEach(l=>{const r=l.match(/^\s*-{2,}\s*(.+?)\s*-{2,}\s*$/);if(r){flush();lab=r[1]}else buf.push(l)});flush()});return out}
+function terms(q){q=q.toLowerCase();const t=new Set((q.match(/[a-z0-9]+/g)||[]).filter(w=>w.length>1));
+ const cjk=(q.match(/[\u4e00-\u9fff]+/g)||[]);cjk.forEach(s=>{if(s.length==1)t.add(s);for(let i=0;i<s.length-1;i++)t.add(s.slice(i,i+2))});return [...t]}
+function search(q){const ts=terms(q);if(!ts.length)return[];
+ return chunks().map(c=>{const l=c.text.toLowerCase();let s=0;ts.forEach(w=>{let i=-1;while((i=l.indexOf(w,i+1))>=0)s++});return{...c,s}}).filter(c=>c.s>0).sort((a,b)=>b.s-a.s).slice(0,5)}
+function hl(text,q){let h=esc(text);terms(q).forEach(w=>{h=h.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),m=>'<mark>'+m+'</mark>')});return h}
+function hits(q){const r=search(q);return r.length?r.map(c=>`<div class="hit"><span class="cite">${esc(c.src)}</span><div>${hl(c.text.slice(0,400),q)}</div><div class="row"><button onclick="useCard(this)" data-f="${esc(q)}" data-s="${esc(c.src)}" data-b="${esc(c.text.slice(0,200))}">做成記憶卡</button></div></div>`).join(''):'<p class="mut">⚠️ 未在你的教材中找到相關內容。</p>'}
+
+function addMat(){const t=mt.value.trim(),x=mx.value.trim();if(!t||!x)return alert('請輸入名稱及內容');D.mats.push({title:t,text:x});save();mt.value=mx.value='';showMats()}
+function showMats(){matList.innerHTML=D.mats.map((m,i)=>`<div class="box"><b>${esc(m.title)}</b> <span class="mut">${m.text.length} 字</span> <button onclick="delMat(${i})">刪除</button></div>`).join('')||'<p class="mut">尚未有教材</p>'}
+function delMat(i){D.mats.splice(i,1);save();showMats()}
+function doSearch(){sres.innerHTML=hits(sq.value)}
+
+function saveNote(){D.note=nx.value;save()}
+function showQs(){nx.value=D.note||'';const qs=nx.value.split('\n').filter(l=>/[?？]/.test(l));
+ window._qs=qs;document.getElementById('qs').innerHTML=qs.map((q,i)=>`<div class="q">❓ ${esc(q)}<div class="row"><button onclick="askQ(${i})">查教材</button></div><div id="qa${i}"></div></div>`).join('')}
+function askQ(i){document.getElementById('qa'+i).innerHTML=hits(_qs[i])}
+
+function useCard(b){go('fc');cf.value=b.dataset.f;cb.value=b.dataset.b;cs.value=b.dataset.s}
+function addCard(){if(!cf.value||!cb.value)return alert('請輸入正反面');
+ D.cards.push({id:Date.now(),f:cf.value,b:cb.value,s:cs.value,ease:2.5,iv:0,reps:0,due:Date.now()});save();cf.value=cb.value=cs.value='';showCards()}
+function showCards(){const due=D.cards.filter(c=>c.due<=Date.now()).length;
+ cl.innerHTML=`共 ${D.cards.length} 張,今日待複習 ${due} 張<br>`+D.cards.map((c,i)=>`• ${esc(c.f)} <span class="mut">(下次:${new Date(c.due).toLocaleDateString()})</span> <a href="#" onclick="delCard(${i});return false">刪除</a><br>`).join('')}
+function delCard(i){D.cards.splice(i,1);save();showCards()}
+
+let cur=null,shown=false;
+function review(){const due=D.cards.filter(c=>c.due<=Date.now()).sort((a,b)=>a.due-b.due);
+ if(!due.length){rv.innerHTML='🎉 暫時沒有待複習的卡。';return}
+ cur=due[0];shown=false;draw(due.length)}
+function draw(n){rv.innerHTML=`<div class="mut">待複習 ${n} 張</div><div class="card" onclick="flip()">${esc(cur.f)}<div class="mut">(點擊顯示答案)</div></div>`}
+function flip(){if(shown)return;shown=true;rv.innerHTML=`<div class="card">${esc(cur.f)}<hr>${esc(cur.b)}${cur.s?`<div><span class="cite">${esc(cur.s)}</span></div>`:''}</div>
+<div class="row"><button onclick="rate(0)">😖 忘記</button><button onclick="rate(1)">🤔 模糊</button><button onclick="rate(2)">😀 記得</button><button onclick="rate(3)">🚀 很易</button></div>`}
+function rate(g){const c=cur,D1=864e5;
+ if(g==0){c.reps=0;c.iv=0;c.ease=Math.max(1.3,c.ease-.2);c.due=Date.now()+6e5}
+ else{c.reps++;if(g==1){c.iv=Math.max(1,Math.round((c.iv||1)*1.2));c.ease=Math.max(1.3,c.ease-.15)}
+  else{c.iv=c.reps==1?1:c.reps==2?3:Math.round(c.iv*c.ease*(g==3?1.3:1));if(g==3)c.ease+=.15}
+  c.due=Date.now()+c.iv*D1}
+ save();review()}
+
+function exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='studylite-backup.json';a.click()}
+function imp(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{D=JSON.parse(r.result);save();alert('還原成功');go('mat')}catch(e){alert('檔案格式錯誤')}};r.readAsText(f)}
+go('mat');
+</script></body></html>
